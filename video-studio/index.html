@@ -1,0 +1,710 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Studio · SoloSyncTech</title>
+<meta name="description" content="Edit short videos in your browser: put photos, stickers and text anywhere on a video, trim, join clips, add music and filters, then export an MP4 on your own device with ffmpeg.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%232a1a22'/%3E%3Crect x='8' y='11' width='24' height='18' rx='4' fill='none' stroke='%23ff9ec4' stroke-width='2.6'/%3E%3Cpath d='M17.5 16v8l6.5-4z' fill='%23ff9ec4'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#08090b">
+<style>
+/* VOICE: a phone story editor, playful but quiet
+   IDEA: Instagram's story canvas: the frame is the work surface, layers sit on it
+   PICTURE: the live 9:16 frame with draggable photos and text, a clip strip beneath
+   COLOUR and TYPE: SoloSyncTech near-black, white type, pink accent for this tool
+   LAYOUT: toolbar + frame + clip strip | sticky properties panel; stacks under 960px */
+:root{color-scheme:dark;--bg:#08090b;--card:#0d0f13;--line:#20242b;--line2:#2a3038;--ink:#f4f5f7;--mut:#929ba9;--mut2:#687180;--acc:#ff9ec4;--good:#7dffb4}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit}
+.wrap{width:min(1280px,calc(100% - 28px));margin:auto}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em;text-decoration:none}
+.brand img{width:26px;height:26px}.brand span{color:#7f8998;font-weight:600}
+.nav .links{display:flex;gap:20px;flex-wrap:wrap}.nav .links a{color:#aeb6c2;text-decoration:none;font-size:14px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.045em;margin:12px 0 6px}
+.lede{color:#aeb6c2;max-width:820px;margin:0 0 18px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start;padding-bottom:70px}
+@media(max-width:960px){.grid{grid-template-columns:minmax(0,1fr)}}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button,.btn{font-weight:700;font-size:14px;line-height:1;font-family:inherit;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none;white-space:nowrap}
+button.pri{background:#fff;color:#08090b;border-color:#fff}
+button.acc{background:var(--acc);color:#1a0b12;border-color:var(--acc)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.layer:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.stagewrap{display:grid;place-items:center;background:#050607;border:1px solid var(--line);border-radius:18px;padding:16px;min-height:360px}
+.stage{position:relative;overflow:hidden;background:#000;border-radius:6px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 10px 40px #0008}
+.stage canvas.bgblur,.stage .media{position:absolute;inset:0;width:100%;height:100%}
+.stage .media{object-fit:cover}
+.stage.fit .media{object-fit:contain}
+.empty{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--mut);padding:24px;font-size:14px}
+.empty b{display:block;color:var(--ink);font-size:17px;margin-bottom:6px}
+.layer{position:absolute;transform:translate(-50%,-50%);cursor:move;outline-offset:0}
+.layer img{display:block;width:100%;height:auto;pointer-events:none;-webkit-user-drag:none}
+.layer.out{opacity:.25}
+.layer.sel{outline:1.5px dashed #fff}
+.h{position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;border:2px solid #08090b;display:none}
+.layer.sel .h{display:block}
+.h.rs{right:-10px;bottom:-10px;cursor:nwse-resize}
+.h.rt{left:50%;top:-30px;margin-left:-9px;cursor:grab}
+.h.rt::after{content:"";position:absolute;left:6px;top:16px;width:2px;height:14px;background:#fff}
+.guide{position:absolute;background:var(--acc);display:none;pointer-events:none}
+.guide.v{top:0;bottom:0;left:50%;width:1px}.guide.hz{left:0;right:0;top:50%;height:1px}
+.transport{display:flex;align-items:center;gap:10px;margin-top:12px}
+.transport input[type=range]{flex:1;accent-color:var(--acc)}
+.time{font-variant-numeric:tabular-nums;color:var(--mut);font-size:13px;white-space:nowrap}
+.strip{display:flex;gap:8px;overflow-x:auto;padding:10px 2px 4px;margin-top:6px}
+.clip{flex:none;width:118px;border:1px solid var(--line2);border-radius:10px;background:var(--card);padding:6px;font-size:12px;cursor:pointer}
+.clip.cur{border-color:var(--acc)}
+.clip .tn{aspect-ratio:16/10;border-radius:6px;background:#111 center/cover no-repeat;margin-bottom:4px}
+.clip .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clip .d{color:var(--mut)}
+.panel{position:sticky;top:10px;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:14px;max-height:calc(100vh - 20px);overflow:auto}
+.panel h2{font-size:15px;margin:0 0 8px}
+fieldset{border:0;border-top:1px solid var(--line);margin:12px 0 0;padding:10px 0 0}
+legend{font-weight:700;font-size:13px;color:#c9cfd8;padding:0;margin-bottom:4px}
+label.f{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:7px 0;font-size:13.5px;color:#c9cfd8}
+label.f small{display:block;color:var(--mut2);font-size:12px}
+select,input[type=number],input[type=text],textarea{font-size:14px;font-family:inherit;background:#12151a;color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:7px 8px;width:150px}
+input[type=number]{width:90px}
+textarea{width:100%;min-height:64px;resize:vertical}
+input[type=range]{width:150px;accent-color:var(--acc)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+input[type=color]{width:44px;height:32px;border:1px solid var(--line2);border-radius:8px;background:#12151a;padding:2px}
+.val{font-variant-numeric:tabular-nums;min-width:2.6em;display:inline-block;text-align:right}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{min-height:34px;padding:0 10px;font-size:13px}
+.seg button[aria-pressed=true]{background:#fff;color:#08090b;border-color:#fff}
+.hide{display:none!important}
+.prog{height:8px;border-radius:5px;background:var(--line);overflow:hidden;margin:10px 0 6px}.prog i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.msg{font-size:13px;color:var(--mut);min-height:1.4em}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.note{font-size:12px;color:var(--mut2);margin-top:8px}
+video.result{width:100%;border-radius:10px;margin-top:10px;background:#000}
+.footer{border-top:1px solid var(--line);padding:24px 0 36px;color:#687180;font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.footer a{text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="nav" aria-label="Main">
+  <a class="brand" href="../"><img src="../assets/icon.svg" alt="">SoloSyncTech <span>Tools</span></a>
+  <div class="links"><a href="../">All tools</a><a href="../image-studio/">Image Studio</a><a href="https://solosync.live/">Home</a></div>
+</nav>
+<h1>Video Studio</h1>
+<p class="lede">Put photos, stickers and text anywhere on a video, join clips, trim, add music and a filter, then export an MP4 right here. Everything is processed by ffmpeg on your device; nothing is uploaded.</p>
+
+<div class="grid">
+  <section aria-label="Editor">
+    <div class="tools">
+      <button class="pri" id="addClip">＋ Video or photo</button>
+      <button id="addImage">＋ Sticker / image</button>
+      <button id="addText">＋ Text</button>
+      <button id="delLayer" disabled>Delete layer</button>
+      <input id="clipPick" type="file" accept="video/*,image/*" multiple hidden>
+      <input id="imgPick" type="file" accept="image/*" multiple hidden>
+      <input id="musicPick" type="file" accept="audio/*,video/*" hidden>
+    </div>
+    <div class="stagewrap" id="stagewrap">
+      <div class="stage" id="stage" aria-label="Preview">
+        <canvas class="bgblur hide" id="bgblur"></canvas>
+        <video class="media hide" id="vid" playsinline preload="auto"></video>
+        <img class="media hide" id="pic" alt="">
+        <div class="empty" id="empty"><div><b>Add a video or photo to start</b>Then drop stickers and text on top and drag them anywhere.</div></div>
+        <div class="guide v" id="gv"></div><div class="guide hz" id="gh"></div>
+      </div>
+    </div>
+    <div class="transport">
+      <button id="play" disabled aria-label="Play">▶</button>
+      <input id="scrub" type="range" min="0" max="0" step="0.01" value="0" aria-label="Timeline" disabled>
+      <span class="time" id="time">0:00 / 0:00</span>
+    </div>
+    <div class="strip" id="strip" aria-label="Clips"></div>
+  </section>
+
+  <aside class="panel" aria-label="Properties">
+    <div id="layerPanel" class="hide">
+      <h2 id="layerTitle">Layer</h2>
+      <div id="textOpts">
+        <textarea id="tText" aria-label="Text">Your text</textarea>
+        <label class="f"><span>Font</span><select id="tFont"><option value="system-ui, sans-serif">Modern</option><option value="Georgia, serif">Classic</option><option value="'Courier New', monospace">Typewriter</option><option value="'Arial Black', Impact, sans-serif">Strong</option><option value="'Brush Script MT', cursive">Script</option></select></label>
+        <label class="f"><span>Weight</span><select id="tWeight"><option value="800">Bold</option><option value="600">Semi-bold</option><option value="400">Regular</option></select></label>
+        <label class="f"><span>Colour</span><input id="tColor" type="color" value="#ffffff"></label>
+        <label class="f"><span>Background</span><select id="tBg"><option value="none">None (shadow)</option><option value="solid">Solid</option><option value="soft">Translucent</option></select></label>
+        <label class="f"><span>Background colour</span><input id="tBgColor" type="color" value="#000000"></label>
+        <label class="f"><span>Align</span><select id="tAlign"><option value="center">Centre</option><option value="left">Left</option><option value="right">Right</option></select></label>
+      </div>
+      <label class="f"><span>Size</span><span><input id="lSize" type="range" min="2" max="150" value="40"> <span class="val" id="lSizeV"></span></span></label>
+      <label class="f"><span>Rotation</span><span><input id="lRot" type="range" min="-180" max="180" value="0"> <span class="val" id="lRotV"></span></span></label>
+      <label class="f"><span>Opacity</span><span><input id="lOpacity" type="range" min="10" max="100" value="100"> <span class="val" id="lOpacityV"></span></span></label>
+      <label class="f"><span>Show from<small>seconds</small></span><input id="lStart" type="number" min="0" step="0.1"></label>
+      <label class="f"><span>Until<small>seconds</small></span><input id="lEnd" type="number" min="0" step="0.1"></label>
+      <div class="row"><button id="lFront">Bring to front</button><button id="lCenter">Centre</button></div>
+    </div>
+
+    <div id="clipPanel" class="hide">
+      <fieldset><legend id="clipTitle">Clip</legend>
+        <label class="f"><span>Start at<small>seconds into the clip</small></span><input id="cIn" type="number" min="0" step="0.1"></label>
+        <label class="f"><span>End at</span><input id="cOut" type="number" min="0" step="0.1"></label>
+        <div class="row"><button id="cLeft">◀ Move</button><button id="cRight">Move ▶</button><button id="cDel">Remove clip</button></div>
+      </fieldset>
+    </div>
+
+    <fieldset><legend>Frame</legend>
+      <div class="seg" id="aspect">
+        <button data-v="9:16" aria-pressed="true">9:16 Story</button><button data-v="4:5" aria-pressed="false">4:5 Post</button><button data-v="1:1" aria-pressed="false">1:1</button><button data-v="16:9" aria-pressed="false">16:9</button><button data-v="source" aria-pressed="false">Original</button>
+      </div>
+      <label class="f"><span>Fill the frame</span><select id="fit"><option value="fill">Crop to fill</option><option value="blur">Fit, blurred background</option><option value="fit">Fit, solid background</option></select></label>
+      <label class="f"><span>Background colour</span><input id="bgColor" type="color" value="#000000"></label>
+    </fieldset>
+
+    <fieldset><legend>Filter</legend>
+      <label class="f"><span>Look</span><select id="look"><option value="none">None</option><option value="vivid">Vivid</option><option value="warm">Warm</option><option value="cool">Cool</option><option value="fade">Fade</option><option value="vintage">Vintage</option><option value="bw">Black &amp; white</option></select></label>
+      <label class="f"><span>Brightness</span><span><input id="fBright" type="range" min="50" max="150" value="100"> <span class="val" id="fBrightV">100</span></span></label>
+      <label class="f"><span>Contrast</span><span><input id="fContrast" type="range" min="50" max="150" value="100"> <span class="val" id="fContrastV">100</span></span></label>
+      <label class="f"><span>Saturation</span><span><input id="fSat" type="range" min="0" max="200" value="100"> <span class="val" id="fSatV">100</span></span></label>
+    </fieldset>
+
+    <fieldset><legend>Sound</legend>
+      <label class="f"><span>Mute clip sound</span><input id="mute" type="checkbox"></label>
+      <label class="f"><span>Clip volume</span><span><input id="vol" type="range" min="0" max="200" value="100"> <span class="val" id="volV">100</span></span></label>
+      <div class="row"><button id="addMusic">＋ Music</button><button id="rmMusic" class="hide">Remove music</button></div>
+      <div id="musicOpts" class="hide">
+        <p class="note" id="musicName"></p>
+        <label class="f"><span>Music</span><select id="musicMode"><option value="mix">Mix with clip sound</option><option value="replace">Replace clip sound</option></select></label>
+        <label class="f"><span>Music volume</span><span><input id="musicVol" type="range" min="0" max="200" value="80"> <span class="val" id="musicVolV">80</span></span></label>
+        <label class="f"><span>Start music at<small>seconds into the song</small></span><input id="musicStart" type="number" min="0" step="0.5" value="0"></label>
+      </div>
+    </fieldset>
+
+    <fieldset><legend>Export</legend>
+      <label class="f"><span>Format</span><select id="xFormat"><option value="mp4">MP4 (H.264 + AAC)</option><option value="gif">GIF (no sound)</option></select></label>
+      <label class="f"><span>Resolution</span><select id="xRes"><option value="540">540p (fastest)</option><option value="720" selected>720p</option><option value="1080">1080p (slow)</option></select></label>
+      <label class="f"><span>Quality</span><select id="xCrf"><option value="20">High</option><option value="23" selected>Balanced</option><option value="28">Small file</option></select></label>
+      <label class="f"><span>Speed</span><select id="xPreset"><option value="ultrafast">Fastest</option><option value="veryfast" selected>Fast</option><option value="medium">Smaller file (slow)</option></select></label>
+      <button class="acc" id="export" disabled style="width:100%;justify-content:center;margin-top:6px">Export video</button>
+      <div class="prog hide" id="prog"><i id="progBar"></i></div>
+      <div class="msg" id="msg" aria-live="polite"></div>
+      <div class="row hide" id="done"><button class="pri" id="save">Save to device</button><button id="share" class="hide">Share…</button><button id="cancel" class="hide">Cancel</button></div>
+      <video class="result hide" id="result" controls playsinline></video>
+      <p class="note">Runs ffmpeg in your browser. The first export downloads the engine (about 31 MB), then it's cached. Long or 1080p videos take a while on phones.</p>
+    </fieldset>
+  </aside>
+</div>
+<footer class="footer"><span>© <span id="year">2026</span> SoloSyncTech · runs on your device</span><a href="../">tech.solosync.live</a></footer>
+</div>
+
+<script type="module">
+import { FFmpeg } from './lib/ffmpeg/index.js';
+{
+const $ = (id) => document.getElementById(id);
+$('year').textContent = new Date().getFullYear();
+const stage = $('stage'), vid = $('vid'), pic = $('pic'), blurCv = $('bgblur'), bctx = blurCv.getContext('2d');
+
+/* ---------------- state ---------------- */
+const S = {
+  aspect: '9:16', fit: 'fill', bg: '#000000',
+  clips: [], layers: [], sel: null, curClip: -1,
+  look: 'none', bright: 100, contrast: 100, sat: 100,
+  mute: false, vol: 100, music: null, musicMode: 'mix', musicVol: 80, musicStart: 0,
+  T: 0, playing: false,
+};
+const uid = () => Math.random().toString(36).slice(2, 9);
+const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60), r = Math.floor(s % 60); return m + ':' + String(r).padStart(2, '0'); };
+const clipLen = (c) => Math.max(0.1, c.out - c.in);
+const total = () => S.clips.reduce((a, c) => a + clipLen(c), 0);
+function clipAt(T) {
+  let acc = 0;
+  for (let i = 0; i < S.clips.length; i++) { const L = clipLen(S.clips[i]); if (T < acc + L || i === S.clips.length - 1) return { i, start: acc, local: Math.min(L, T - acc) }; acc += L; }
+  return { i: -1, start: 0, local: 0 };
+}
+
+/* ---------------- frame size ---------------- */
+function frameRatio() {
+  if (S.aspect === 'source') { const c = S.clips[0]; return c ? c.w / c.h : 9 / 16; }
+  const [a, b] = S.aspect.split(':').map(Number); return a / b;
+}
+function layoutStage() {
+  const wrap = $('stagewrap'), r = frameRatio();
+  const maxW = wrap.clientWidth - 32, maxH = Math.min(window.innerHeight * 0.68, 760);
+  let w = maxW, h = w / r; if (h > maxH) { h = maxH; w = h * r; }
+  stage.style.width = Math.round(w) + 'px'; stage.style.height = Math.round(h) + 'px';
+  blurCv.width = Math.round(w / 4); blurCv.height = Math.round(h / 4);
+  stage.classList.toggle('fit', S.fit !== 'fill');
+  stage.style.background = S.fit === 'fit' ? S.bg : '#000';
+  blurCv.classList.toggle('hide', S.fit !== 'blur' || !S.clips.length);
+  for (const L of S.layers) placeLayer(L);
+}
+new ResizeObserver(layoutStage).observe($('stagewrap'));
+addEventListener('resize', layoutStage);
+
+/* ---------------- filters (preview approximates the ffmpeg export) ---------------- */
+const LOOK_CSS = { none: '', vivid: 'saturate(1.4) contrast(1.1)', warm: 'sepia(.25) saturate(1.15)', cool: 'hue-rotate(-12deg) saturate(1.05) brightness(1.02)', fade: 'contrast(.85) brightness(1.08) saturate(.9)', vintage: 'sepia(.45) contrast(.9) saturate(.9)', bw: 'grayscale(1)' };
+const LOOK_FF = { none: '', vivid: 'eq=saturation=1.4:contrast=1.1', warm: 'colorbalance=rs=0.08:gs=0.02:bs=-0.08:rm=0.06:bm=-0.06,eq=saturation=1.1', cool: 'colorbalance=rs=-0.06:bs=0.08:rm=-0.04:bm=0.06', fade: 'eq=contrast=0.85:brightness=0.04:saturation=0.9', vintage: 'curves=preset=vintage', bw: 'hue=s=0' };
+function applyFilterPreview() {
+  const f = `brightness(${S.bright / 100}) contrast(${S.contrast / 100}) saturate(${S.sat / 100}) ${LOOK_CSS[S.look]}`;
+  vid.style.filter = pic.style.filter = f;
+  blurCv.style.filter = f;
+}
+
+/* ---------------- clips ---------------- */
+function loadMeta(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    if (file.type.startsWith('image/')) {
+      const im = new Image(); im.onload = () => resolve({ kind: 'image', url, w: im.naturalWidth, h: im.naturalHeight, dur: 3, thumb: url }); im.onerror = () => reject(new Error('Could not open ' + file.name)); im.src = url;
+    } else {
+      const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true; v.src = url; v.playsInline = true;
+      v.onloadedmetadata = () => {
+        const meta = { kind: 'video', url, w: v.videoWidth || 1280, h: v.videoHeight || 720, dur: isFinite(v.duration) ? v.duration : 10 };
+        v.currentTime = Math.min(0.5, meta.dur / 3);
+        v.onseeked = () => { try { const c = document.createElement('canvas'); c.width = 160; c.height = Math.round(160 * meta.h / meta.w); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); meta.thumb = c.toDataURL('image/jpeg', 0.7); } catch { meta.thumb = ''; } resolve(meta); };
+      };
+      v.onerror = () => reject(new Error('This browser can’t play ' + file.name + '. Try MP4 (H.264) or WebM.'));
+    }
+  });
+}
+async function addClips(files) {
+  for (const file of files) {
+    try {
+      const m = await loadMeta(file);
+      S.clips.push({ id: uid(), file, name: file.name, ...m, in: 0, out: m.dur });
+    } catch (e) { say(e.message); }
+  }
+  if (S.curClip < 0 && S.clips.length) S.curClip = 0;
+  afterClipsChanged(); seek(S.T);
+  ensureEngine(); // start downloading ffmpeg in the background
+}
+function afterClipsChanged() {
+  $('empty').classList.toggle('hide', S.clips.length > 0);
+  $('scrub').max = total().toFixed(2); $('scrub').disabled = $('play').disabled = !S.clips.length;
+  $('export').disabled = !S.clips.length;
+  for (const L of S.layers) { if (L.end == null || L.autoEnd) { L.end = total(); L.autoEnd = true; } }
+  renderStrip(); layoutStage(); updateTime(); renderPanels();
+}
+function renderStrip() {
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  $('strip').innerHTML = S.clips.map((c, i) => `<div class="clip ${i === S.curClip ? 'cur' : ''}" data-i="${i}" tabindex="0" role="button" aria-label="Clip ${i + 1}">
+    <div class="tn" style="background-image:url('${c.thumb || ''}')"></div><div class="nm">${esc(c.name)}</div><div class="d">${c.kind === 'image' ? 'Photo' : 'Video'} · ${clipLen(c).toFixed(1)} s</div></div>`).join('');
+  $('strip').querySelectorAll('.clip').forEach((el) => {
+    const go = () => { const i = +el.dataset.i; let t = 0; for (let k = 0; k < i; k++) t += clipLen(S.clips[k]); select(null); S.curClip = i; seek(t); renderPanels(); renderStrip(); };
+    el.onclick = go; el.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+  });
+}
+
+/* ---------------- playback ---------------- */
+let loadedClip = null;
+async function showClip(i) {
+  const c = S.clips[i]; if (!c) return;
+  if (loadedClip === c) return;
+  loadedClip = c;
+  if (c.kind === 'video') {
+    pic.classList.add('hide'); vid.classList.remove('hide');
+    if (vid.src !== c.url) { vid.src = c.url; await new Promise((r) => { vid.onloadeddata = r; vid.onerror = r; }); }
+  } else {
+    vid.pause(); vid.classList.add('hide'); pic.classList.remove('hide'); pic.src = c.url;
+  }
+  vid.muted = S.mute; vid.volume = Math.min(1, S.vol / 100);
+}
+async function seek(T) {
+  S.T = Math.max(0, Math.min(T, total()));
+  if (!S.clips.length) return;
+  const at = clipAt(S.T); S.curClip = at.i;
+  await showClip(at.i);
+  const c = S.clips[at.i];
+  if (c.kind === 'video') { const want = c.in + at.local; if (Math.abs(vid.currentTime - want) > 0.05) vid.currentTime = want; }
+  updateTime(); updateLayerVisibility(); renderStrip();
+}
+function updateTime() { $('time').textContent = fmtT(S.T) + ' / ' + fmtT(total()); if (document.activeElement !== $('scrub')) $('scrub').value = S.T; }
+const music = new Audio(); music.loop = true;
+function setPlaying(on) {
+  S.playing = on; $('play').textContent = on ? '❚❚' : '▶'; $('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  const c = S.clips[S.curClip];
+  if (on) {
+    if (S.T >= total() - 0.05) seek(0);
+    if (c && c.kind === 'video') vid.play().catch(() => {});
+    if (S.music) { music.currentTime = S.musicStart + S.T; music.volume = Math.min(1, S.musicVol / 100); music.play().catch(() => {}); }
+    lastTick = performance.now();
+  } else { vid.pause(); music.pause(); }
+  vid.muted = S.mute || (S.music && S.musicMode === 'replace');
+}
+let lastTick = 0;
+function frame(now) {
+  if (S.playing && S.clips.length) {
+    const c = S.clips[S.curClip], at = clipAt(S.T);
+    if (c.kind === 'video') S.T = at.start + Math.max(0, vid.currentTime - c.in);
+    else S.T += (now - lastTick) / 1000;
+    if (S.T >= at.start + clipLen(c) - 0.03) {
+      if (S.curClip >= S.clips.length - 1) { S.T = total(); setPlaying(false); }
+      else { seek(at.start + clipLen(c) + 0.001).then(() => { const n = S.clips[S.curClip]; if (S.playing && n.kind === 'video') vid.play().catch(() => {}); }); }
+    }
+    updateTime(); updateLayerVisibility();
+  }
+  lastTick = now;
+  if (S.fit === 'blur' && S.clips.length) {
+    const src = S.clips[S.curClip]?.kind === 'video' ? vid : pic;
+    const sw = src.videoWidth || src.naturalWidth, sh = src.videoHeight || src.naturalHeight;
+    if (sw && sh) { const W = blurCv.width, H = blurCv.height, s = Math.max(W / sw, H / sh); bctx.filter = 'blur(6px)'; bctx.drawImage(src, (W - sw * s) / 2, (H - sh * s) / 2, sw * s, sh * s); }
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+$('play').onclick = () => setPlaying(!S.playing);
+$('scrub').oninput = (e) => { setPlaying(false); seek(+e.target.value); };
+
+/* ---------------- layers (stickers, photos, text) ---------------- */
+function renderText(L, frameW) {
+  const size = Math.max(6, L.size / 1000 * frameW); // L.size is font size in thousandths of frame width
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  const font = `${L.weight} ${size}px ${L.font}`;
+  x.font = font;
+  const lines = (L.text || ' ').split('\n');
+  const lineH = size * 1.22, padX = L.bg === 'none' ? size * 0.2 : size * 0.55, padY = L.bg === 'none' ? size * 0.15 : size * 0.35;
+  const widths = lines.map((t) => x.measureText(t).width);
+  const w = Math.ceil(Math.max(...widths, size) + padX * 2), h = Math.ceil(lineH * lines.length + padY * 2);
+  c.width = w; c.height = h;
+  x.font = font; x.textBaseline = 'middle';
+  if (L.bg !== 'none') {
+    x.fillStyle = L.bgColor; x.globalAlpha = L.bg === 'soft' ? 0.6 : 1;
+    const r = Math.min(size * 0.45, h / 2); x.beginPath(); x.roundRect(0, 0, w, h, r); x.fill(); x.globalAlpha = 1;
+  } else { x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = size * 0.18; x.shadowOffsetY = size * 0.04; }
+  x.fillStyle = L.color; x.textAlign = L.align;
+  const ax = L.align === 'left' ? padX : L.align === 'right' ? w - padX : w / 2;
+  lines.forEach((t, i) => x.fillText(t, ax, padY + lineH * (i + 0.5)));
+  return c;
+}
+function layerImage(L, frameW) {
+  if (L.kind === 'text') return renderText(L, frameW);
+  return L.img;
+}
+function layerWidthFrac(L) {
+  if (L.kind !== 'text') return L.w;
+  const c = renderText(L, 1000); return c.width / 1000;
+}
+function makeLayerEl(L) {
+  const el = document.createElement('div'); el.className = 'layer'; el.tabIndex = 0; el.dataset.id = L.id;
+  el.innerHTML = '<img alt=""><span class="h rs" data-h="rs"></span><span class="h rt" data-h="rt"></span>';
+  stage.append(el); L.el = el; refreshLayer(L); bindDrag(L);
+}
+function refreshLayer(L) {
+  const img = L.el.querySelector('img');
+  if (L.kind === 'text') img.src = renderText(L, Math.max(400, stage.clientWidth * 2)).toDataURL();
+  else img.src = L.url;
+  placeLayer(L);
+}
+function placeLayer(L) {
+  if (!L.el) return;
+  L.el.style.left = (L.cx * 100) + '%'; L.el.style.top = (L.cy * 100) + '%';
+  L.el.style.width = (layerWidthFrac(L) * 100) + '%';
+  L.el.style.transform = `translate(-50%,-50%) rotate(${L.rot}deg)`;
+  L.el.style.opacity = L.opacity / 100;
+  L.el.style.zIndex = 10 + S.layers.indexOf(L);
+}
+function updateLayerVisibility() {
+  for (const L of S.layers) L.el.classList.toggle('out', S.T < L.start - 1e-3 || S.T > L.end + 1e-3);
+}
+function addLayer(L) {
+  Object.assign(L, { id: uid(), cx: 0.5, cy: 0.5, rot: 0, opacity: 100, start: 0, end: total(), autoEnd: true });
+  S.layers.push(L); makeLayerEl(L); select(L);
+}
+async function addImages(files) {
+  for (const file of files) {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }).catch(() => null);
+    if (!img) { say('Could not open ' + file.name); continue; }
+    addLayer({ kind: 'image', url, img, name: file.name, w: 0.4, aspect: img.naturalWidth / img.naturalHeight });
+  }
+}
+$('addText').onclick = () => {
+  addLayer({ kind: 'text', name: 'Text', text: 'Your text', font: 'system-ui, sans-serif', weight: '800', color: '#ffffff', bg: 'solid', bgColor: '#000000', align: 'center', size: 70 });
+  $('tText').focus(); $('tText').select();
+};
+function select(L) {
+  S.sel = L; for (const x of S.layers) x.el.classList.toggle('sel', x === L);
+  $('delLayer').disabled = !L; renderPanels();
+}
+function bindDrag(L) {
+  const el = L.el;
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation(); select(L); el.focus({ preventScroll: true }); setPlaying(false);
+    const mode = e.target.dataset.h || 'move', r = stage.getBoundingClientRect();
+    const start = { x: e.clientX, y: e.clientY, cx: L.cx, cy: L.cy, w: L.w, size: L.size, rot: L.rot };
+    const center = { x: r.left + L.cx * r.width, y: r.top + L.cy * r.height };
+    const d0 = Math.hypot(e.clientX - center.x, e.clientY - center.y) || 1;
+    el.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      if (mode === 'move') {
+        let cx = start.cx + (ev.clientX - start.x) / r.width, cy = start.cy + (ev.clientY - start.y) / r.height;
+        const snapX = Math.abs(cx - 0.5) < 0.015, snapY = Math.abs(cy - 0.5) < 0.015;
+        if (snapX) cx = 0.5; if (snapY) cy = 0.5;
+        $('gv').style.display = snapX ? 'block' : 'none'; $('gh').style.display = snapY ? 'block' : 'none';
+        L.cx = Math.max(-0.2, Math.min(1.2, cx)); L.cy = Math.max(-0.2, Math.min(1.2, cy));
+      } else if (mode === 'rs') {
+        const k = Math.hypot(ev.clientX - center.x, ev.clientY - center.y) / d0;
+        if (L.kind === 'text') L.size = Math.max(10, Math.min(400, start.size * k)); else L.w = Math.max(0.03, Math.min(3, start.w * k));
+        if (L.kind === 'text') refreshLayer(L);
+      } else if (mode === 'rt') {
+        let a = Math.atan2(ev.clientY - center.y, ev.clientX - center.x) * 180 / Math.PI + 90;
+        if (a > 180) a -= 360; for (const s of [-180, -90, 0, 90, 180]) if (Math.abs(a - s) < 4) a = s;
+        L.rot = Math.round(a);
+      }
+      placeLayer(L); fillLayerPanel();
+    };
+    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); $('gv').style.display = $('gh').style.display = 'none'; };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 0.05 : 0.01;
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (document.activeElement === el) { e.preventDefault(); removeLayer(L); } return; }
+    const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+    if (d) { e.preventDefault(); L.cx += d[0]; L.cy += d[1]; placeLayer(L); }
+  });
+}
+stage.addEventListener('pointerdown', (e) => { if (e.target === stage || e.target.classList.contains('media') || e.target === blurCv) select(null); });
+function removeLayer(L) { L.el.remove(); S.layers.splice(S.layers.indexOf(L), 1); select(null); }
+$('delLayer').onclick = () => S.sel && removeLayer(S.sel);
+$('lFront').onclick = () => { const L = S.sel; if (!L) return; S.layers.splice(S.layers.indexOf(L), 1); S.layers.push(L); S.layers.forEach(placeLayer); };
+$('lCenter').onclick = () => { const L = S.sel; if (!L) return; L.cx = 0.5; L.cy = 0.5; placeLayer(L); };
+
+/* ---------------- panels ---------------- */
+function renderPanels() {
+  const L = S.sel;
+  $('layerPanel').classList.toggle('hide', !L);
+  $('textOpts').classList.toggle('hide', !L || L.kind !== 'text');
+  if (L) { $('layerTitle').textContent = L.kind === 'text' ? 'Text' : 'Sticker / image'; fillLayerPanel(); }
+  const c = S.clips[S.curClip];
+  $('clipPanel').classList.toggle('hide', !c || !!L);
+  if (c) {
+    $('clipTitle').textContent = `Clip ${S.curClip + 1}: ${c.name}`;
+    $('cIn').value = c.in.toFixed(1); $('cOut').value = c.out.toFixed(1);
+    $('cIn').max = c.kind === 'video' ? c.dur : 600; $('cOut').max = c.kind === 'video' ? c.dur : 600;
+    $('cIn').disabled = c.kind === 'image';
+    $('cOut').previousElementSibling.innerHTML = c.kind === 'image' ? 'Show for<small>seconds</small>' : 'End at<small>seconds into the clip</small>';
+  }
+}
+function fillLayerPanel() {
+  const L = S.sel; if (!L) return;
+  const size = L.kind === 'text' ? Math.round(L.size / 4) : Math.round(L.w * 100);
+  $('lSize').value = size; $('lSizeV').textContent = size; $('lRot').value = L.rot; $('lRotV').textContent = L.rot + '°';
+  $('lOpacity').value = L.opacity; $('lOpacityV').textContent = L.opacity;
+  if (document.activeElement !== $('lStart')) $('lStart').value = (+L.start).toFixed(1);
+  if (document.activeElement !== $('lEnd')) $('lEnd').value = (+L.end).toFixed(1);
+  if (L.kind === 'text') {
+    if (document.activeElement !== $('tText')) $('tText').value = L.text;
+    $('tFont').value = L.font; $('tWeight').value = L.weight; $('tColor').value = L.color; $('tBg').value = L.bg; $('tBgColor').value = L.bgColor; $('tAlign').value = L.align;
+  }
+}
+$('layerPanel').addEventListener('input', (e) => {
+  const L = S.sel; if (!L) return; const id = e.target.id, v = e.target.value;
+  if (id === 'lSize') { if (L.kind === 'text') L.size = v * 4; else L.w = v / 100; }
+  if (id === 'lRot') L.rot = +v; if (id === 'lOpacity') L.opacity = +v;
+  if (id === 'lStart') { L.start = Math.max(0, +v || 0); }
+  if (id === 'lEnd') { L.end = Math.max(0, +v || 0); L.autoEnd = false; }
+  const map = { tText: 'text', tFont: 'font', tWeight: 'weight', tColor: 'color', tBg: 'bg', tBgColor: 'bgColor', tAlign: 'align' };
+  if (map[id]) L[map[id]] = v;
+  if (L.kind === 'text') refreshLayer(L); else placeLayer(L);
+  fillLayerPanel(); updateLayerVisibility();
+});
+$('clipPanel').addEventListener('change', (e) => {
+  const c = S.clips[S.curClip]; if (!c) return;
+  if (e.target.id === 'cIn') c.in = Math.max(0, Math.min(+e.target.value || 0, c.out - 0.1));
+  if (e.target.id === 'cOut') c.out = c.kind === 'image' ? Math.max(0.5, +e.target.value || 3) : Math.max(c.in + 0.1, Math.min(+e.target.value || c.dur, c.dur));
+  loadedClip = null; afterClipsChanged(); seek(Math.min(S.T, total()));
+});
+const moveClip = (d) => { const i = S.curClip, j = i + d; if (j < 0 || j >= S.clips.length) return; [S.clips[i], S.clips[j]] = [S.clips[j], S.clips[i]]; S.curClip = j; loadedClip = null; afterClipsChanged(); seek(S.T); };
+$('cLeft').onclick = () => moveClip(-1); $('cRight').onclick = () => moveClip(1);
+$('cDel').onclick = () => { S.clips.splice(S.curClip, 1); S.curClip = Math.min(S.curClip, S.clips.length - 1); loadedClip = null; if (!S.clips.length) { vid.removeAttribute('src'); vid.classList.add('hide'); pic.classList.add('hide'); } afterClipsChanged(); seek(Math.min(S.T, total())); };
+
+$('aspect').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; S.aspect = b.dataset.v; $('aspect').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); layoutStage(); });
+$('fit').onchange = (e) => { S.fit = e.target.value; layoutStage(); };
+$('bgColor').oninput = (e) => { S.bg = e.target.value; layoutStage(); };
+for (const [id, key] of [['fBright', 'bright'], ['fContrast', 'contrast'], ['fSat', 'sat']]) $(id).oninput = (e) => { S[key] = +e.target.value; $(id + 'V').textContent = e.target.value; applyFilterPreview(); };
+$('look').onchange = (e) => { S.look = e.target.value; applyFilterPreview(); };
+$('mute').onchange = (e) => { S.mute = e.target.checked; vid.muted = S.mute; };
+$('vol').oninput = (e) => { S.vol = +e.target.value; $('volV').textContent = e.target.value; vid.volume = Math.min(1, S.vol / 100); };
+$('musicMode').onchange = (e) => { S.musicMode = e.target.value; vid.muted = S.mute || S.musicMode === 'replace'; };
+$('musicVol').oninput = (e) => { S.musicVol = +e.target.value; $('musicVolV').textContent = e.target.value; music.volume = Math.min(1, S.musicVol / 100); };
+$('musicStart').onchange = (e) => { S.musicStart = Math.max(0, +e.target.value || 0); };
+$('addMusic').onclick = () => $('musicPick').click();
+$('musicPick').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; S.music = f; music.src = URL.createObjectURL(f); $('musicName').textContent = f.name; $('musicOpts').classList.remove('hide'); $('rmMusic').classList.remove('hide'); };
+$('rmMusic').onclick = () => { S.music = null; music.pause(); music.removeAttribute('src'); $('musicOpts').classList.add('hide'); $('rmMusic').classList.add('hide'); };
+$('addClip').onclick = () => $('clipPick').click();
+$('addImage').onclick = () => $('imgPick').click();
+$('clipPick').onchange = (e) => { addClips([...e.target.files]); e.target.value = ''; };
+$('imgPick').onchange = (e) => { addImages([...e.target.files]); e.target.value = ''; };
+// Drop: images onto the frame become stickers when there's already a clip; otherwise they become clips.
+for (const ev of ['dragover', 'dragenter']) addEventListener(ev, (e) => e.preventDefault());
+addEventListener('drop', (e) => {
+  e.preventDefault(); const fs = [...e.dataTransfer.files];
+  const onStage = stage.contains(e.target) && S.clips.length;
+  const imgs = fs.filter((f) => f.type.startsWith('image/')), vids = fs.filter((f) => f.type.startsWith('video/'));
+  if (onStage) { addImages(imgs); addClips(vids); } else addClips(fs.filter((f) => /^(image|video)\//.test(f.type)));
+});
+addEventListener('keydown', (e) => { if (e.code === 'Space' && !/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement.tagName) && S.clips.length) { e.preventDefault(); setPlaying(!S.playing); } });
+
+/* ---------------- ffmpeg engine ---------------- */
+let ff = null, ffLoading = null, ffLogs = [];
+function ensureEngine() {
+  if (ffLoading) return ffLoading;
+  ff = new FFmpeg();
+  ff.on('log', ({ message }) => { ffLogs.push(message); if (ffLogs.length > 400) ffLogs.shift(); });
+  const base = new URL('./lib/core/', location.href).href;
+  ffLoading = ff.load({ coreURL: base + 'ffmpeg-core.js', wasmURL: base + 'ffmpeg-core.wasm' }).catch((e) => { ffLoading = null; throw e; });
+  return ffLoading;
+}
+async function probeAudio(name) {
+  ffLogs = [];
+  await ff.exec(['-hide_banner', '-i', name]);
+  return ffLogs.some((l) => /Stream #\d+:\d+.*Audio:/.test(l));
+}
+
+/* ---------------- export ---------------- */
+const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+function outSize() {
+  const R = +$('xRes').value, r = frameRatio();
+  return r < 1 ? { W: even(R), H: even(R / r) } : { W: even(R * r), H: even(R) };
+}
+function layerPng(L, W, H) {
+  // Draw the layer exactly as it sits in the frame (size, rotation, opacity) into its own PNG.
+  const src = layerImage(L, W);
+  const sw = src.width || src.naturalWidth, sh = src.height || src.naturalHeight;
+  const w = L.kind === 'text' ? sw : layerWidthFrac(L) * W, h = w * sh / sw;
+  const a = L.rot * Math.PI / 180, bw = Math.ceil(Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a))) + 2, bh = Math.ceil(Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a))) + 2;
+  const c = document.createElement('canvas'); c.width = bw; c.height = bh; const x = c.getContext('2d');
+  x.globalAlpha = L.opacity / 100; x.translate(bw / 2, bh / 2); x.rotate(a); x.imageSmoothingQuality = 'high'; x.drawImage(src, -w / 2, -h / 2, w, h);
+  return { canvas: c, x: Math.round(L.cx * W - bw / 2), y: Math.round(L.cy * H - bh / 2) };
+}
+const toBytes = (c) => new Promise((r) => c.toBlob(async (b) => r(new Uint8Array(await b.arrayBuffer())), 'image/png'));
+const hex = (h) => '0x' + h.slice(1);
+let result = null;
+async function exportVideo() {
+  setPlaying(false); select(null);
+  const fmt = $('xFormat').value, { W, H } = outSize(), T = total();
+  $('export').disabled = true; $('done').classList.add('hide'); $('result').classList.add('hide');
+  $('prog').classList.remove('hide'); $('progBar').style.width = '0'; $('cancel').classList.remove('hide'); $('done').classList.remove('hide'); $('save').classList.add('hide'); $('share').classList.add('hide');
+  const written = [];
+  try {
+    say('Loading the video engine…'); await ensureEngine();
+    say('Preparing files…');
+    const args = ['-hide_banner', '-y'], fc = [];
+    // inputs: clips
+    for (let i = 0; i < S.clips.length; i++) {
+      const c = S.clips[i], ext = (c.name.match(/\.[a-z0-9]+$/i) || ['.bin'])[0].toLowerCase(), name = `clip${i}${ext}`;
+      await ff.writeFile(name, new Uint8Array(await c.file.arrayBuffer())); written.push(name);
+      c.ffName = name;
+      c.hasAudio = c.kind === 'video' ? await probeAudio(name) : false;
+    }
+    for (const c of S.clips) {
+      if (c.kind === 'video') args.push('-ss', c.in.toFixed(3), '-t', clipLen(c).toFixed(3), '-i', c.ffName);
+      else args.push('-loop', '1', '-framerate', '30', '-t', clipLen(c).toFixed(3), '-i', c.ffName);
+    }
+    // inputs: layers (pre-rendered PNGs at output size)
+    const layerIn = [];
+    for (let k = 0; k < S.layers.length; k++) {
+      const L = S.layers[k]; if (L.end <= L.start) continue;
+      const p = layerPng(L, W, H), name = `layer${k}.png`;
+      await ff.writeFile(name, await toBytes(p.canvas)); written.push(name);
+      args.push('-i', name); layerIn.push({ L, x: p.x, y: p.y });
+    }
+    // input: music
+    let musicIdx = -1;
+    if (S.music && fmt === 'mp4') {
+      const name = 'music' + ((S.music.name.match(/\.[a-z0-9]+$/i) || ['.mp3'])[0].toLowerCase());
+      await ff.writeFile(name, new Uint8Array(await S.music.arrayBuffer())); written.push(name);
+      args.push('-ss', String(S.musicStart), '-stream_loop', '-1', '-i', name);
+      musicIdx = S.clips.length + layerIn.length;
+    }
+    // video: each clip to the frame, then join
+    const fitChain = (i) => {
+      const sc = `scale=${W}:${H}:force_original_aspect_ratio`;
+      if (S.fit === 'fill') return `[${i}:v]${sc}=increase,crop=${W}:${H},setsar=1,fps=30,format=yuv420p[v${i}]`;
+      if (S.fit === 'fit') return `[${i}:v]${sc}=decrease:force_divisible_by=2,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2:color=${hex(S.bg)},setsar=1,fps=30,format=yuv420p[v${i}]`;
+      return `[${i}:v]split=2[a${i}][b${i}];[a${i}]${sc}=increase,crop=${W}:${H},boxblur=20:2[bg${i}];[b${i}]${sc}=decrease:force_divisible_by=2[fg${i}];[bg${i}][fg${i}]overlay=(W-w)/2:(H-h)/2,setsar=1,fps=30,format=yuv420p[v${i}]`;
+    };
+    const vol = (S.vol / 100).toFixed(2), useClipAudio = !S.mute && !(S.music && S.musicMode === 'replace');
+    const withAudio = fmt === 'mp4'; // GIF has no sound: leave audio out of the graph entirely
+    S.clips.forEach((c, i) => {
+      fc.push(fitChain(i));
+      if (!withAudio) return;
+      if (useClipAudio && c.hasAudio) fc.push(`[${i}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${vol},atrim=duration=${clipLen(c).toFixed(3)},apad=whole_dur=${clipLen(c).toFixed(3)}[a${i}x]`);
+      else fc.push(`anullsrc=channel_layout=stereo:sample_rate=44100,atrim=duration=${clipLen(c).toFixed(3)}[a${i}x]`);
+    });
+    fc.push(withAudio
+      ? S.clips.map((_, i) => `[v${i}][a${i}x]`).join('') + `concat=n=${S.clips.length}:v=1:a=1[vc][ac]`
+      : S.clips.map((_, i) => `[v${i}]`).join('') + `concat=n=${S.clips.length}:v=1:a=0[vc]`);
+    // filter
+    const eq = `eq=brightness=${((S.bright - 100) / 250).toFixed(3)}:contrast=${(S.contrast / 100).toFixed(3)}:saturation=${(S.sat / 100).toFixed(3)}`;
+    fc.push(`[vc]${eq}${LOOK_FF[S.look] ? ',' + LOOK_FF[S.look] : ''}[vf]`);
+    // overlays
+    let last = 'vf';
+    layerIn.forEach(({ L, x, y }, k) => {
+      const idx = S.clips.length + k, s = Math.max(0, L.start).toFixed(2), e = Math.min(T, L.end).toFixed(2);
+      fc.push(`[${last}][${idx}:v]overlay=${x}:${y}:enable='between(t,${s},${e})'[o${k}]`); last = `o${k}`;
+    });
+    // audio
+    if (!withAudio) { /* no audio */ } else if (musicIdx >= 0) {
+      const mv = (S.musicVol / 100).toFixed(2);
+      fc.push(`[${musicIdx}:a]aresample=44100,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${mv},atrim=duration=${T.toFixed(3)}[mu]`);
+      if (S.musicMode === 'replace') fc.push('[mu]anull[aout]');
+      else fc.push('[ac][mu]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]');
+    } else fc.push('[ac]anull[aout]');
+    let out;
+    if (fmt === 'gif') {
+      const gw = Math.min(W, 480);
+      fc.push(`[${last}]fps=15,scale=${gw}:-1:flags=lanczos,split[g1][g2];[g1]palettegen=stats_mode=diff[pal];[g2][pal]paletteuse=dither=bayer:bayer_scale=4[gout]`);
+      out = 'out.gif';
+      args.push('-filter_complex', fc.join(';'), '-map', '[gout]', '-t', T.toFixed(3), out);
+    } else {
+      out = 'out.mp4';
+      args.push('-filter_complex', fc.join(';'), '-map', `[${last}]`, '-map', '[aout]',
+        '-c:v', 'libx264', '-preset', $('xPreset').value, '-crf', $('xCrf').value, '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', '-t', T.toFixed(3), out);
+    }
+    written.push(out);
+    const t0 = performance.now();
+    const onProg = ({ time }) => { const p = Math.max(0, Math.min(1, (time / 1e6) / T)); $('progBar').style.width = (p * 100).toFixed(1) + '%'; const el = (performance.now() - t0) / 1000; say(`Encoding… ${Math.round(p * 100)}%` + (p > 0.05 ? ` · about ${fmtT(el / p - el)} left` : '')); };
+    ff.on('progress', onProg);
+    ffLogs = [];
+    const code = await ff.exec(args);
+    ff.off('progress', onProg);
+    if (code !== 0) throw new Error('ffmpeg stopped: ' + (ffLogs.filter((l) => /error|invalid|failed|not/i.test(l)).slice(-2).join(' ') || 'code ' + code));
+    const data = await ff.readFile(out);
+    const type = fmt === 'gif' ? 'image/gif' : 'video/mp4';
+    const blob = new Blob([data.buffer], { type });
+    if (result) URL.revokeObjectURL(result.url);
+    result = { blob, url: URL.createObjectURL(blob), name: `video-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${fmt}` };
+    $('progBar').style.width = '100%';
+    say(`Done in ${fmtT((performance.now() - t0) / 1000)} · ${W}×${H} · ${(blob.size / 1048576).toFixed(1)} MB`);
+    if (fmt === 'mp4') { $('result').src = result.url; $('result').classList.remove('hide'); }
+    $('save').classList.remove('hide');
+    const f = new File([blob], result.name, { type });
+    $('share').classList.toggle('hide', !(navigator.canShare && navigator.canShare({ files: [f] })));
+  } catch (e) {
+    say(e.message === 'called FFmpeg.terminate()' ? 'Export cancelled.' : 'Export failed: ' + (e.message || e));
+  } finally {
+    for (const n of written) { try { await ff.deleteFile(n); } catch { /* not created */ } }
+    $('export').disabled = !S.clips.length; $('cancel').classList.add('hide');
+  }
+}
+$('export').onclick = exportVideo;
+$('cancel').onclick = () => { if (ff) { ff.terminate(); ff = null; ffLoading = null; } };
+$('save').onclick = async () => {
+  if (!result) return;
+  if ('showSaveFilePicker' in window) {
+    try {
+      const ext = result.name.split('.').pop();
+      const h = await window.showSaveFilePicker({ suggestedName: result.name, types: [{ description: ext.toUpperCase(), accept: { [result.blob.type]: ['.' + ext] } }] });
+      const w = await h.createWritable(); await w.write(result.blob); await w.close(); say('Saved to your device.'); return;
+    } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = result.url; a.download = result.name; a.click(); say('Downloaded to your device.');
+};
+$('share').onclick = async () => { try { await navigator.share({ files: [new File([result.blob], result.name, { type: result.blob.type })] }); } catch { /* closed */ } };
+function say(t) { $('msg').textContent = t; }
+
+applyFilterPreview(); layoutStage(); renderPanels();
+window.__vs = { logs: () => ffLogs, S, addClips, addImages, exportVideo, total, getResult: () => result, outSize, select, placeLayer, refreshLayer };
+}
+</script>
+</body>
+</html>

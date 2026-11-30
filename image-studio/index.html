@@ -40,7 +40,7 @@ h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.045em;marg
 .drop small{color:var(--mut)}
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
 .bar .sum{color:var(--mut);font-size:14px;margin-left:auto}
-button,.btn{font:700 14px/1 inherit;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+button,.btn{font-weight:700;font-size:14px;line-height:1;font-family:inherit;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
 button.pri{background:#fff;color:#08090b;border-color:#fff}
 button:disabled{opacity:.4;cursor:not-allowed}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
@@ -62,7 +62,7 @@ fieldset{border:0;border-top:1px solid var(--line);margin:12px 0 0;padding:12px 
 legend{font-weight:700;font-size:13px;color:#c9cfd8;padding:0;margin-bottom:6px}
 label.f{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:7px 0;font-size:13.5px;color:#c9cfd8}
 label.f>span small{display:block;color:var(--mut2);font-size:12px}
-select,input[type=number],input[type=text]{font:14px inherit;background:#12151a;color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:7px 8px;width:150px}
+select,input[type=number],input[type=text]{font-size:14px;font-family:inherit;background:#12151a;color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:7px 8px;width:150px}
 input[type=number]{width:96px}
 input[type=range]{width:150px;accent-color:var(--acc)}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
@@ -88,7 +88,7 @@ dialog::backdrop{background:#000c}
 <div class="wrap">
 <nav class="nav" aria-label="Main">
   <a class="brand" href="../"><img src="../assets/icon.svg" alt="">SoloSyncTech <span>Tools</span></a>
-  <div class="links"><a href="../">All tools</a><a href="https://solosync.live/">Home</a></div>
+  <div class="links"><a href="../">All tools</a><a href="../video-studio/">Video Studio</a><a href="https://solosync.live/">Home</a></div>
 </nav>
 
 <h1>Image Studio</h1>
