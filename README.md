@@ -13,3 +13,7 @@ Each tool lives in its own folder. Use relative links so pages work at both addr
 | Unwind | external: https://unwind.click | its own repo and domain |
 
 Icon: `assets/icon.svg` (three sliders, one in mint). PNGs in `assets/` are rendered from it: `favicon-32.png`, `apple-touch-icon.png` (180), `icon-512.png` (also the share image).
+
+## Search engines
+
+`sitemap.xml` lists every page and `robots.txt` points to it. When you add a tool, add its URL to `sitemap.xml` and bump `lastmod`.
