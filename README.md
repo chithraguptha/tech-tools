@@ -10,3 +10,6 @@ Each tool lives in its own folder. Use relative links so pages work at both addr
 | Tool | Folder | Source |
 |---|---|---|
 | Posture Coach (web) | `posture-coach/` | [chithraguptha/posture-coach](https://github.com/chithraguptha/posture-coach) `web/index.html` |
+| Unwind | external: https://unwind.click | its own repo and domain |
+
+Icon: `assets/icon.svg` (three sliders, one in mint). PNGs in `assets/` are rendered from it: `favicon-32.png`, `apple-touch-icon.png` (180), `icon-512.png` (also the share image).
