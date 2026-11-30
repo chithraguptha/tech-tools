@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Image Studio · SoloSyncTech</title>
+<meta name="description" content="Compress, resize and convert images to JPEG, PNG, WebP, AVIF, JPEG XL, GIF or TIFF in your browser. Powered by libvips, the engine behind sharp. Nothing is uploaded.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='11' fill='%231b1a2a'/%3E%3Crect x='9' y='11' width='22' height='18' rx='3' fill='none' stroke='%23b7a8ff' stroke-width='2.6'/%3E%3Cpath d='M11 27l6-7 4 4 3-3 5 6' fill='none' stroke='%23b7a8ff' stroke-width='2.4' stroke-linejoin='round'/%3E%3Ccircle cx='25' cy='16' r='2.2' fill='%23b7a8ff'/%3E%3C/svg%3E">
+<meta name="theme-color" content="#08090b">
+<!-- libvips needs cross-origin isolation (SharedArrayBuffer). GitHub Pages can't send the
+     headers, so this service worker adds them; the first visit reloads once. -->
+<script>
+  // Everything this page loads is on this site, so use the strict policy everywhere:
+  // libvips' worker threads are refused under the "credentialless" variant.
+  window.coi = { coepCredentialless: () => false };
+</script>
+<script src="coi-serviceworker.js"></script>
+<style>
+/* VOICE: a precise workshop tool, calm and dense
+   IDEA: a darkroom contact sheet: originals on the left, the recipe on the right
+   PICTURE: your images as cards with before/after sizes and a compare slider
+   COLOUR and TYPE: SoloSyncTech near-black, white type, lavender accent for this tool
+   LAYOUT: drop zone + file grid | sticky settings panel; stacks under 900px */
+:root{color-scheme:dark;--bg:#08090b;--card:#0d0f13;--line:#20242b;--line2:#2a3038;--ink:#f4f5f7;--mut:#929ba9;--mut2:#687180;--acc:#b7a8ff;--good:#7dffb4;--bad:#ff8a8f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit}
+.wrap{width:min(1240px,calc(100% - 32px));margin:auto}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:20px 0;flex-wrap:wrap}
+.brand{display:inline-flex;align-items:center;gap:10px;font-weight:800;letter-spacing:-.03em;text-decoration:none}
+.brand img{width:26px;height:26px}.brand span{color:#7f8998;font-weight:600}
+.nav .links{display:flex;gap:20px;flex-wrap:wrap}.nav .links a{color:#aeb6c2;text-decoration:none;font-size:14px}
+h1{font-size:clamp(32px,4.4vw,48px);line-height:1.05;letter-spacing:-.045em;margin:18px 0 8px}
+.lede{color:#aeb6c2;max-width:760px;margin:0 0 22px;font-size:16px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start;padding-bottom:80px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+.drop{display:block;border:1.5px dashed var(--line2);border-radius:18px;background:var(--card);padding:36px 20px;text-align:center;cursor:pointer;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--acc);background:#12111c}
+.drop b{display:block;font-size:20px;letter-spacing:-.02em;margin-bottom:6px}
+.drop small{color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0}
+.bar .sum{color:var(--mut);font-size:14px;margin-left:auto}
+button,.btn{font:700 14px/1 inherit;min-height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+button.pri{background:#fff;color:#08090b;border-color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.files{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.file{border:1px solid var(--line);border-radius:14px;background:var(--card);overflow:hidden;display:flex;flex-direction:column}
+.thumb{aspect-ratio:4/3;background:#111419 repeating-conic-gradient(#14171c 0 25%,#0f1216 0 50%) 0 0/16px 16px;display:grid;place-items:center;position:relative;cursor:zoom-in}
+.thumb img{max-width:100%;max-height:100%;object-fit:contain}
+.thumb .st{position:absolute;left:8px;top:8px;font-size:12px;background:#000a;padding:2px 8px;border-radius:999px}
+.meta{padding:10px 12px;display:grid;gap:4px;font-size:13px}
+.meta .name{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meta .row{display:flex;justify-content:space-between;gap:8px;color:var(--mut);font-variant-numeric:tabular-nums}
+.meta .row b{color:var(--ink);font-weight:600}
+.save{color:var(--good)!important}.grow{color:var(--bad)!important}
+.meta .note{color:var(--mut2);font-size:12px}
+.acts{display:flex;gap:6px;padding:0 12px 12px}.acts button,.acts a{min-height:34px;padding:0 10px;font-size:13px;flex:1;justify-content:center}
+.panel{position:sticky;top:12px;border:1px solid var(--line);border-radius:18px;background:var(--card);padding:16px;max-height:calc(100vh - 24px);overflow:auto}
+.panel h2{font-size:16px;margin:0 0 10px}
+fieldset{border:0;border-top:1px solid var(--line);margin:12px 0 0;padding:12px 0 0}
+legend{font-weight:700;font-size:13px;color:#c9cfd8;padding:0;margin-bottom:6px}
+label.f{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;margin:7px 0;font-size:13.5px;color:#c9cfd8}
+label.f>span small{display:block;color:var(--mut2);font-size:12px}
+select,input[type=number],input[type=text]{font:14px inherit;background:#12151a;color:var(--ink);border:1px solid var(--line2);border-radius:8px;padding:7px 8px;width:150px}
+input[type=number]{width:96px}
+input[type=range]{width:150px;accent-color:var(--acc)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+input[type=color]{width:44px;height:32px;border:1px solid var(--line2);border-radius:8px;background:#12151a;padding:2px}
+.val{font-variant-numeric:tabular-nums;color:var(--ink);min-width:2.5em;display:inline-block;text-align:right}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.two input{width:100%}
+.hide{display:none!important}
+.engine{font-size:12px;color:var(--mut2);margin-top:12px}
+.status{font-size:13px;color:var(--mut)}
+dialog{border:1px solid var(--line2);border-radius:16px;background:#0b0d10;color:var(--ink);padding:0;width:min(1100px,94vw)}
+dialog::backdrop{background:#000c}
+.cmp{position:relative;max-height:78vh;overflow:hidden;background:repeating-conic-gradient(#14171c 0 25%,#0f1216 0 50%) 0 0/16px 16px;display:grid;place-items:center}
+.cmp img{display:block;max-width:100%;max-height:78vh}
+.cmp .after{position:absolute;inset:0;display:grid;place-items:center;clip-path:inset(0 0 0 50%)}
+.cmp .line{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;pointer-events:none}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize}
+.dlg-bar{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;font-size:13px;color:var(--mut)}
+.footer{border-top:1px solid var(--line);padding:24px 0 36px;color:#687180;font-size:13px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.footer a{text-decoration:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav class="nav" aria-label="Main">
+  <a class="brand" href="../"><img src="../assets/icon.svg" alt="">SoloSyncTech <span>Tools</span></a>
+  <div class="links"><a href="../">All tools</a><a href="https://solosync.live/">Home</a></div>
+</nav>
+
+<h1>Image Studio</h1>
+<p class="lede">Compress, resize and convert images on your own device. It runs libvips, the image engine behind sharp, inside your browser. Nothing is uploaded.</p>
+
+<div class="grid">
+  <section aria-label="Images">
+    <label class="drop" id="drop" tabindex="0">
+      <b>Drop images here or click to choose</b>
+      <small>JPEG, PNG, WebP, AVIF, HEIC, JPEG XL, GIF, TIFF, SVG, BMP… any number at once</small>
+      <input id="pick" type="file" accept="image/*,.heic,.heif,.jxl,.avif,.tif,.tiff,.svg" multiple hidden>
+    </label>
+    <div class="bar">
+      <button class="pri" id="run" disabled>Convert all</button>
+      <button id="zip" disabled>Download all (.zip)</button>
+      <button id="folder" disabled>Save all to a folder…</button>
+      <button id="clear" disabled>Clear</button>
+      <span class="sum" id="sum" aria-live="polite"></span>
+    </div>
+    <div class="status" id="engine">Starting the image engine…</div>
+    <div class="files" id="files"></div>
+  </section>
+
+  <aside class="panel" aria-label="Settings">
+    <h2>Recipe</h2>
+    <label class="f"><span>Preset</span>
+      <select id="preset">
+        <option value="">Custom</option>
+        <option value="web">Web: WebP, max 1920 px</option>
+        <option value="small">Smallest: AVIF, max 1600 px</option>
+        <option value="insta">Instagram: JPEG 1080 × 1350</option>
+        <option value="square">Square 1080 JPEG</option>
+        <option value="thumb">Thumbnail: WebP 400 px</option>
+        <option value="email">Email: JPEG under 200 KB</option>
+        <option value="pnglossless">Optimise PNG (lossless)</option>
+        <option value="pngpalette">Tiny PNG (256 colours)</option>
+      </select></label>
+
+    <fieldset><legend>Output</legend>
+      <label class="f"><span>Format</span>
+        <select id="format">
+          <option value="same">Same as original</option><option value="jpeg">JPEG</option><option value="png">PNG</option>
+          <option value="webp" selected>WebP</option><option value="avif">AVIF</option><option value="jxl">JPEG XL</option>
+          <option value="gif">GIF</option><option value="tiff">TIFF</option>
+        </select></label>
+      <label class="f" data-q><span>Quality</span><span><input id="quality" type="range" min="1" max="100" value="80"> <span class="val" id="qualityV">80</span></span></label>
+      <label class="f" data-ll><span>Lossless</span><input id="lossless" type="checkbox"></label>
+      <label class="f" data-eff><span>Effort<small>Higher is smaller but slower</small></span><span><input id="effort" type="range" min="0" max="9" value="4"> <span class="val" id="effortV">4</span></span></label>
+      <label class="f" data-q><span>Target size<small>KB, finds the best quality under it</small></span><input id="targetKB" type="number" min="0" step="10" placeholder="off"></label>
+      <label class="f"><span>Metadata</span>
+        <select id="metadata"><option value="none">Strip all (smallest)</option><option value="icc">Keep colour profile</option><option value="all">Keep everything</option></select></label>
+    </fieldset>
+
+    <fieldset><legend>Size</legend>
+      <label class="f"><span>Resize</span>
+        <select id="resizeMode"><option value="none">Keep size</option><option value="box">Width / height</option><option value="percent">Percent</option></select></label>
+      <div id="boxOpts" class="hide">
+        <div class="two"><input id="width" type="number" min="1" placeholder="Width px"><input id="height" type="number" min="1" placeholder="Height px"></div>
+        <label class="f"><span>Fit<small>When both are set</small></span>
+          <select id="fit"><option value="inside">Inside (keep ratio)</option><option value="cover">Cover (crop to fill)</option><option value="contain">Contain (add background)</option><option value="fill">Stretch</option></select></label>
+        <label class="f"><span>Don't enlarge</span><input id="noEnlarge" type="checkbox" checked></label>
+      </div>
+      <label class="f hide" id="pctRow"><span>Percent</span><span><input id="percent" type="range" min="5" max="200" value="50"> <span class="val" id="percentV">50</span></span></label>
+      <label class="f"><span>Resampling</span>
+        <select id="kernel"><option value="lanczos3">Lanczos 3 (sharp)</option><option value="mks2021">Magic Kernel 2021</option><option value="lanczos2">Lanczos 2</option><option value="cubic">Cubic</option><option value="mitchell">Mitchell</option><option value="linear">Linear</option><option value="nearest">Nearest (pixel art)</option></select></label>
+    </fieldset>
+
+    <fieldset><legend>Crop &amp; rotate</legend>
+      <label class="f"><span>Crop to</span>
+        <select id="aspect"><option value="none">No crop</option><option>1:1</option><option>4:5</option><option>9:16</option><option>16:9</option><option>3:2</option><option>4:3</option><option>2:1</option></select></label>
+      <label class="f"><span>Focus<small>Where to keep when cropping</small></span>
+        <select id="cropStrategy"><option value="attention">Smart (faces, skin, colour)</option><option value="entropy">Smart (most detail)</option><option value="centre">Centre</option></select></label>
+      <label class="f"><span>Auto-orient (EXIF)</span><input id="autorotate" type="checkbox" checked></label>
+      <label class="f"><span>Rotate</span><select id="rotate"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+      <label class="f"><span>Flip horizontal</span><input id="flipH" type="checkbox"></label>
+      <label class="f"><span>Flip vertical</span><input id="flipV" type="checkbox"></label>
+    </fieldset>
+
+    <fieldset><legend>Adjust</legend>
+      <label class="f"><span>Brightness</span><span><input id="brightness" type="range" min="50" max="150" value="100"> <span class="val" id="brightnessV">100</span></span></label>
+      <label class="f"><span>Saturation</span><span><input id="saturation" type="range" min="0" max="200" value="100"> <span class="val" id="saturationV">100</span></span></label>
+      <label class="f"><span>Sharpen</span><span><input id="sharpen" type="range" min="0" max="3" step=".1" value="0"> <span class="val" id="sharpenV">0</span></span></label>
+      <label class="f"><span>Blur</span><span><input id="blur" type="range" min="0" max="20" step=".5" value="0"> <span class="val" id="blurV">0</span></span></label>
+      <label class="f"><span>Black &amp; white</span><input id="grayscale" type="checkbox"></label>
+      <label class="f"><span>Background<small>For transparency in JPEG, padding</small></span><input id="background" type="color" value="#ffffff"></label>
+      <label class="f"><span>Remove transparency</span><input id="flatten" type="checkbox"></label>
+    </fieldset>
+
+    <fieldset id="adv-jpeg"><legend>JPEG (mozjpeg)</legend>
+      <label class="f"><span>Progressive</span><input id="progressive" type="checkbox" checked></label>
+      <label class="f"><span>Optimise Huffman tables</span><input id="optimizeCoding" type="checkbox" checked></label>
+      <label class="f"><span>Trellis quantisation</span><input id="trellis" type="checkbox" checked></label>
+      <label class="f"><span>Overshoot deringing</span><input id="deringing" type="checkbox" checked></label>
+      <label class="f"><span>Optimise scans</span><input id="optimizeScans" type="checkbox" checked></label>
+      <label class="f"><span>Quantisation table</span><select id="quantTable"><option value="3">ImageMagick (mozjpeg default)</option><option value="0">JPEG Annex K</option><option value="2">Flat</option><option value="4">Peterson</option><option value="5">PSNR-HVS</option><option value="1">Klein</option><option value="6">Watson</option><option value="7">Ahumada</option><option value="8">Peterson 2</option></select></label>
+    </fieldset>
+    <fieldset id="adv-chroma"><legend>Colour detail</legend>
+      <label class="f"><span>Chroma subsampling</span><select id="subsample"><option value="auto">Auto</option><option value="on">4:2:0 (smaller)</option><option value="off">4:4:4 (sharper colour)</option></select></label>
+    </fieldset>
+    <fieldset id="adv-png"><legend>PNG</legend>
+      <label class="f"><span>Compression level</span><span><input id="pngCompression" type="range" min="0" max="9" value="9"> <span class="val" id="pngCompressionV">9</span></span></label>
+      <label class="f"><span>Interlaced</span><input id="pngInterlace" type="checkbox"></label>
+      <label class="f"><span>Reduce colours (palette)<small>Uses quality as the quantiser target</small></span><input id="palette" type="checkbox"></label>
+    </fieldset>
+    <fieldset id="adv-palette"><legend>Palette</legend>
+      <label class="f"><span>Colours</span><select id="bitdepth"><option value="8">256</option><option value="7">128</option><option value="6">64</option><option value="5">32</option><option value="4">16</option><option value="2">4</option><option value="1">2</option></select></label>
+      <label class="f"><span>Dithering</span><span><input id="dither" type="range" min="0" max="1" step=".1" value="1"> <span class="val" id="ditherV">1</span></span></label>
+    </fieldset>
+    <fieldset id="adv-webp"><legend>WebP</legend>
+      <label class="f"><span>Content hint</span><select id="webpPreset"><option value="default">Default</option><option value="photo">Photo</option><option value="picture">Portrait / indoor</option><option value="drawing">Drawing</option><option value="icon">Icon</option><option value="text">Text</option></select></label>
+      <label class="f"><span>Smart subsampling</span><input id="smartSubsample" type="checkbox" checked></label>
+      <label class="f"><span>Near-lossless</span><input id="nearLossless" type="checkbox"></label>
+      <label class="f"><span>Alpha quality</span><span><input id="alphaQ" type="range" min="0" max="100" value="100"> <span class="val" id="alphaQV">100</span></span></label>
+    </fieldset>
+    <fieldset id="adv-avif"><legend>AVIF</legend>
+      <label class="f"><span>Bit depth</span><select id="bitdepthHdr"><option value="8">8-bit</option><option value="10">10-bit</option><option value="12">12-bit</option></select></label>
+    </fieldset>
+    <fieldset id="adv-tiff"><legend>TIFF</legend>
+      <label class="f"><span>Compression</span><select id="tiffCompression"><option value="lzw">LZW</option><option value="deflate">Deflate</option><option value="jpeg">JPEG</option><option value="webp">WebP</option><option value="zstd">Zstd</option><option value="none">None</option></select></label>
+    </fieldset>
+    <p class="engine" id="engineInfo"></p>
+  </aside>
+</div>
+
+<footer class="footer"><span>© <span id="year">2026</span> SoloSyncTech · runs on your device</span><a href="../">tech.solosync.live</a></footer>
+</div>
+
+<dialog id="cmp" aria-label="Compare before and after">
+  <div class="cmp" id="cmpBox"><img id="cmpA" alt="Original"><div class="after"><img id="cmpB" alt="Result"></div><div class="line" id="cmpLine"></div><input id="cmpR" type="range" min="0" max="100" value="50" aria-label="Compare"></div>
+  <div class="dlg-bar"><span id="cmpInfo"></span><button id="cmpClose">Close</button></div>
+</dialog>
+
+<script type="module">
+{
+const $ = (id) => document.getElementById(id);
+document.getElementById('year').textContent = new Date().getFullYear();
+
+/* ---------- engine ---------- */
+let worker = null, engineReady = false, jobId = 0;
+const pending = new Map();
+function startEngine() {
+  if (!self.crossOriginIsolated) {
+    $('engine').textContent = 'Preparing the page (one-time reload)…';
+    return; // coi-serviceworker reloads the page once it's active
+  }
+  worker = new Worker('./vips-worker.js', { type: 'module' });
+  worker.onmessage = ({ data }) => {
+    if ('ready' in data) {
+      engineReady = data.ready;
+      $('engine').textContent = data.ready ? '' : 'The image engine could not start: ' + data.error;
+      $('engineInfo').textContent = data.ready ? 'Engine: libvips (wasm-vips), running on this device.' : '';
+      updateButtons(); if (data.ready && files.some((f) => !f.out)) runAll();
+      return;
+    }
+    const p = pending.get(data.id); if (p) { pending.delete(data.id); p(data); }
+  };
+  worker.onerror = (e) => { $('engine').textContent = 'The image engine stopped: ' + (e.message || 'unknown error'); };
+}
+function process(bytes, opts) {
+  return new Promise((resolve) => { const id = ++jobId; pending.set(id, resolve); worker.postMessage({ id, bytes, opts }); });
+}
+
+/* ---------- settings ---------- */
+const FIELDS = ['format','quality','lossless','effort','targetKB','metadata','resizeMode','width','height','fit','noEnlarge','percent','kernel','aspect','cropStrategy','autorotate','rotate','flipH','flipV','brightness','saturation','sharpen','blur','grayscale','background','flatten','progressive','optimizeCoding','trellis','deringing','optimizeScans','quantTable','subsample','pngCompression','pngInterlace','palette','bitdepth','dither','webpPreset','smartSubsample','nearLossless','alphaQ','bitdepthHdr','tiffCompression'];
+const read = (id) => { const el = $(id); return el.type === 'checkbox' ? el.checked : el.value; };
+function opts() {
+  const o = {};
+  for (const id of FIELDS) o[id] = read(id);
+  const num = (k) => (o[k] === '' ? 0 : Number(o[k]));
+  Object.assign(o, {
+    quality: num('quality'), effort: num('effort'), targetKB: num('targetKB'), width: num('width'), height: num('height'), percent: num('percent'),
+    rotate: num('rotate'), brightness: num('brightness') / 100, saturation: num('saturation') / 100, sharpen: num('sharpen'), blur: num('blur'),
+    quantTable: num('quantTable'), pngCompression: num('pngCompression'), bitdepth: num('bitdepth'), dither: num('dither'), alphaQ: num('alphaQ'), bitdepthHdr: num('bitdepthHdr'),
+  });
+  if (o.format === 'png') o.progressive = o.pngInterlace;
+  return o;
+}
+const PRESETS = {
+  web: { format: 'webp', quality: 80, resizeMode: 'box', width: 1920, height: '', fit: 'inside', noEnlarge: true, metadata: 'none', aspect: 'none', targetKB: '' },
+  small: { format: 'avif', quality: 55, effort: 5, resizeMode: 'box', width: 1600, height: '', fit: 'inside', noEnlarge: true, metadata: 'none', aspect: 'none', targetKB: '' },
+  insta: { format: 'jpeg', quality: 88, resizeMode: 'box', width: 1080, height: 1350, fit: 'cover', noEnlarge: false, aspect: 'none', cropStrategy: 'attention', metadata: 'icc', targetKB: '' },
+  square: { format: 'jpeg', quality: 88, resizeMode: 'box', width: 1080, height: 1080, fit: 'cover', noEnlarge: false, aspect: 'none', cropStrategy: 'attention', metadata: 'icc', targetKB: '' },
+  thumb: { format: 'webp', quality: 75, resizeMode: 'box', width: 400, height: '', fit: 'inside', noEnlarge: true, metadata: 'none', aspect: 'none', targetKB: '' },
+  email: { format: 'jpeg', quality: 80, resizeMode: 'box', width: 1600, height: '', fit: 'inside', noEnlarge: true, metadata: 'none', aspect: 'none', targetKB: 200 },
+  pnglossless: { format: 'png', palette: false, pngCompression: 9, effort: 9, resizeMode: 'none', metadata: 'none', aspect: 'none', targetKB: '' },
+  pngpalette: { format: 'png', palette: true, quality: 80, bitdepth: 8, dither: 1, pngCompression: 9, effort: 9, resizeMode: 'none', metadata: 'none', aspect: 'none', targetKB: '' },
+};
+function applyPreset(name) {
+  const p = PRESETS[name]; if (!p) return;
+  for (const [k, v] of Object.entries(p)) { const el = $(k); if (!el) continue; if (el.type === 'checkbox') el.checked = !!v; else el.value = v; }
+  syncUI();
+}
+function syncUI() {
+  const f = $('format').value;
+  const effFor = { webp: [0, 6], avif: [0, 9], jxl: [1, 9], png: [1, 10], gif: [1, 10] };
+  const q = ['jpeg', 'webp', 'avif', 'jxl', 'tiff', 'same'].includes(f) || (f === 'png' && $('palette').checked);
+  document.querySelectorAll('[data-q]').forEach((el) => el.classList.toggle('hide', !q));
+  document.querySelectorAll('[data-ll]').forEach((el) => el.classList.toggle('hide', !['webp', 'avif', 'jxl'].includes(f)));
+  const eff = effFor[f];
+  document.querySelectorAll('[data-eff]').forEach((el) => el.classList.toggle('hide', !eff));
+  if (eff) { $('effort').min = eff[0]; $('effort').max = eff[1]; }
+  $('adv-jpeg').classList.toggle('hide', f !== 'jpeg');
+  $('adv-chroma').classList.toggle('hide', !['jpeg', 'avif'].includes(f));
+  $('adv-png').classList.toggle('hide', f !== 'png');
+  $('adv-palette').classList.toggle('hide', !(f === 'gif' || (f === 'png' && $('palette').checked)));
+  $('adv-webp').classList.toggle('hide', f !== 'webp');
+  $('adv-avif').classList.toggle('hide', f !== 'avif');
+  $('adv-tiff').classList.toggle('hide', f !== 'tiff');
+  $('boxOpts').classList.toggle('hide', $('resizeMode').value !== 'box');
+  $('pctRow').classList.toggle('hide', $('resizeMode').value !== 'percent');
+  for (const id of ['quality', 'effort', 'percent', 'brightness', 'saturation', 'sharpen', 'blur', 'pngCompression', 'dither', 'alphaQ']) $(id + 'V').textContent = $(id).value;
+}
+try { const saved = JSON.parse(localStorage.getItem('imgstudio') || 'null'); if (saved) for (const id of FIELDS) { if (!(id in saved)) continue; const el = $(id); if (el.type === 'checkbox') el.checked = saved[id]; else el.value = saved[id]; } } catch { /* first visit */ }
+syncUI();
+let debounce = 0;
+document.querySelector('.panel').addEventListener('input', (e) => {
+  if (e.target.id === 'preset') { applyPreset(e.target.value); } else if (e.target.id !== 'preset') { $('preset').value = ''; }
+  syncUI();
+  try { const s = {}; for (const id of FIELDS) s[id] = read(id); localStorage.setItem('imgstudio', JSON.stringify(s)); } catch { /* private mode */ }
+  clearTimeout(debounce);
+  if (files.length && files.length <= 12) debounce = setTimeout(runAll, 450);
+});
+
+/* ---------- files ---------- */
+const files = [];
+const fmtBytes = (n) => n >= 1048576 ? (n / 1048576).toFixed(2) + ' MB' : n >= 1024 ? Math.round(n / 1024) + ' KB' : n + ' B';
+const EXT = { jpeg: 'jpg', png: 'png', webp: 'webp', avif: 'avif', jxl: 'jxl', gif: 'gif', tiff: 'tiff' };
+const MIME = { jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', avif: 'image/avif', jxl: 'image/jxl', gif: 'image/gif', tiff: 'image/tiff' };
+function outName(f) { return f.file.name.replace(/\.[^.]+$/, '') + '.' + EXT[f.out.format]; }
+
+async function addFiles(list) {
+  for (const file of list) {
+    if (!file.type.startsWith('image/') && !/\.(heic|heif|jxl|avif|tiff?|svg|bmp)$/i.test(file.name)) continue;
+    const f = { id: Math.random().toString(36).slice(2), file, bytes: new Uint8Array(await file.arrayBuffer()), url: URL.createObjectURL(file) };
+    files.push(f); renderCard(f);
+  }
+  updateButtons();
+  if (engineReady) runAll();
+}
+// Formats libvips can't open (BMP, ICO…) are decoded by the browser into PNG first.
+async function browserDecode(f) {
+  const bmp = await createImageBitmap(f.file);
+  const c = new OffscreenCanvas(bmp.width, bmp.height); c.getContext('2d').drawImage(bmp, 0, 0);
+  return new Uint8Array(await (await c.convertToBlob({ type: 'image/png' })).arrayBuffer());
+}
+let runToken = 0;
+async function runAll() {
+  if (!engineReady || !files.length) return;
+  const token = ++runToken, o = opts();
+  $('run').disabled = true;
+  for (const f of files) {
+    if (token !== runToken) return;
+    setStatus(f, 'Working…');
+    let r = await process(f.bytes.slice().buffer, o);
+    if (!r.ok && /load|format|unsupported|not a known/i.test(r.error)) {
+      try { r = await process((await browserDecode(f)).buffer, o); } catch { /* keep the original error */ }
+    }
+    if (token !== runToken) return;
+    if (!r.ok) { f.out = null; setStatus(f, 'Failed'); f.err = r.error; renderCard(f); continue; }
+    if (f.outUrl) URL.revokeObjectURL(f.outUrl);
+    f.out = r; f.err = null; f.blob = new Blob([r.bytes], { type: MIME[r.format] }); f.outUrl = URL.createObjectURL(f.blob);
+    renderCard(f);
+  }
+  $('run').disabled = false; updateButtons(); summary();
+}
+function setStatus(f, s) { const el = document.querySelector(`[data-id="${f.id}"] .st`); if (el) el.textContent = s; }
+function renderCard(f) {
+  let card = document.querySelector(`[data-id="${f.id}"]`);
+  if (!card) { card = document.createElement('article'); card.className = 'file'; card.dataset.id = f.id; $('files').append(card); }
+  const o = f.out, before = f.file.size;
+  const diff = o ? Math.round((1 - o.bytes.byteLength / before) * 100) : 0;
+  const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  card.innerHTML = `
+    <div class="thumb" title="Compare"><img alt="" src="${o ? f.outUrl : f.url}"><span class="st">${o ? EXT[o.format].toUpperCase() : (f.err ? 'Failed' : 'Waiting')}</span></div>
+    <div class="meta">
+      <div class="name" title="${esc(f.file.name)}">${esc(f.file.name)}</div>
+      <div class="row"><span>Original</span><b>${fmtBytes(before)}${o ? ` · ${o.input.width}×${o.input.height}` : ''}</b></div>
+      ${o ? `<div class="row"><span>Result</span><b>${fmtBytes(o.bytes.byteLength)} · ${o.width}×${o.height}</b></div>
+      <div class="row"><span>Change</span><b class="${diff >= 0 ? 'save' : 'grow'}">${diff >= 0 ? '−' + diff : '+' + -diff}%</b></div>` : ''}
+      ${f.err ? `<div class="note">${esc(f.err)}</div>` : ''}${o && o.note ? `<div class="note">${esc(o.note)}</div>` : ''}
+    </div>
+    <div class="acts">${o ? `<a class="btn" download="${esc(outName(f))}" href="${f.outUrl}">Download</a>` : ''}<button data-rm>Remove</button></div>`;
+  card.querySelector('[data-rm]').onclick = () => { files.splice(files.indexOf(f), 1); card.remove(); updateButtons(); summary(); };
+  card.querySelector('.thumb').onclick = () => o && compare(f);
+}
+function summary() {
+  const done = files.filter((f) => f.out);
+  if (!done.length) { $('sum').textContent = ''; return; }
+  const a = done.reduce((s, f) => s + f.file.size, 0), b = done.reduce((s, f) => s + f.out.bytes.byteLength, 0);
+  $('sum').textContent = `${done.length} image${done.length > 1 ? 's' : ''}: ${fmtBytes(a)} → ${fmtBytes(b)} (${a >= b ? '−' : '+'}${Math.abs(Math.round((1 - b / a) * 100))}%)`;
+}
+function updateButtons() {
+  const any = files.length > 0, done = files.some((f) => f.out);
+  $('run').disabled = !any || !engineReady; $('clear').disabled = !any; $('zip').disabled = !done;
+  $('folder').disabled = !done || !('showDirectoryPicker' in window);
+  $('folder').title = 'showDirectoryPicker' in window ? '' : 'Your browser can’t write to folders; use Download all instead.';
+}
+function compare(f) {
+  $('cmpA').src = f.url; $('cmpB').src = f.outUrl; $('cmpR').value = 50; slide();
+  $('cmpInfo').textContent = `Left: original ${fmtBytes(f.file.size)} · Right: ${EXT[f.out.format].toUpperCase()} ${fmtBytes(f.out.bytes.byteLength)}`;
+  $('cmp').showModal();
+}
+function slide() { const v = $('cmpR').value; document.querySelector('.cmp .after').style.clipPath = `inset(0 0 0 ${v}%)`; $('cmpLine').style.left = v + '%'; }
+$('cmpR').oninput = slide; $('cmpClose').onclick = () => $('cmp').close();
+
+/* ---------- zip (store only: images are already compressed) ---------- */
+const CRC = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+function zip(entries) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const seen = new Map();
+  for (const { name, data } of entries) {
+    let n = name; const k = seen.get(n) || 0; seen.set(n, k + 1); if (k) n = n.replace(/(\.[^.]+)$/, ` (${k})$1`);
+    const nb = enc.encode(n), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30)); lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, nb.length, true);
+    parts.push(new Uint8Array(lh.buffer), nb, data);
+    const ch = new DataView(new ArrayBuffer(46)); ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, nb.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), nb);
+    off += 30 + nb.length + data.length;
+  }
+  const size = central.reduce((s, c) => s + c.length, 0);
+  const end = new DataView(new ArrayBuffer(22)); end.setUint32(0, 0x06054b50, true); end.setUint16(8, entries.length, true); end.setUint16(10, entries.length, true);
+  end.setUint32(12, size, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+$('zip').onclick = () => {
+  const blob = zip(files.filter((f) => f.out).map((f) => ({ name: outName(f), data: new Uint8Array(f.out.bytes) })));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'images.zip'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+$('folder').onclick = async () => {
+  try {
+    const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+    let n = 0;
+    for (const f of files.filter((x) => x.out)) { const h = await dir.getFileHandle(outName(f), { create: true }); const w = await h.createWritable(); await w.write(f.blob); await w.close(); n++; }
+    $('sum').textContent = `Saved ${n} file${n > 1 ? 's' : ''} to “${dir.name}”.`;
+  } catch (e) { if (e.name !== 'AbortError') $('sum').textContent = 'Could not save: ' + e.message; }
+};
+$('run').onclick = runAll;
+$('clear').onclick = () => { files.splice(0); $('files').innerHTML = ''; updateButtons(); summary(); };
+
+/* ---------- drop / pick / paste ---------- */
+const drop = $('drop');
+drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('pick').click(); } });
+$('pick').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+for (const ev of ['dragenter', 'dragover']) addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' || e.target === drop) drop.classList.remove('over'); });
+addEventListener('drop', (e) => addFiles([...e.dataTransfer.files]));
+addEventListener('paste', (e) => addFiles([...e.clipboardData.files]));
+
+startEngine(); updateButtons();
+window.__imgstudio = { files, opts, runAll, zip, isReady: () => engineReady };
+}
+</script>
+</body>
+</html>
