@@ -2,8 +2,8 @@
 
 The **Tech tools** section of SoloSyncTech, served by GitHub Pages from the root of `main`.
 
-- GitHub Pages: https://chithraguptha.github.io/tech-tools/
-- Public address: https://solosync.live/tech-tools/ (the solosync.live nginx in `chithraguptha/solosync-home` proxies `/tech-tools/` to the Pages site)
+- Address: **https://tech.solosync.live** (custom domain; DNS has four `A` records for `tech` pointing at GitHub Pages)
+- `solosync.live/tech-tools/...` links redirect here (nginx in `chithraguptha/solosync-home`)
 
 Each tool lives in its own folder. Use relative links so pages work at both addresses.
 
